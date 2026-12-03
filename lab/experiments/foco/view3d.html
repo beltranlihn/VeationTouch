@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Foco — 3D room view (lab)</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden} #v{display:block;width:100vw;height:100vh} iframe{position:absolute;left:0;top:0;width:900px;height:114px;border:0;opacity:0.01;pointer-events:none}</style>
+<script type="importmap">{"imports":{"three":"/experiences/ressonancia/vendor/three-r187/build/three.webgpu.js","three/webgpu":"/experiences/ressonancia/vendor/three-r187/build/three.webgpu.js"}}</script>
+</head>
+<body>
+<iframe id="f"></iframe>
+<canvas id="v"></canvas>
+<script type="module">
+// Lab tool: the experience running in a hidden frame, its strip mapped onto a 3D model of the room (P4 P1 P2 P3), seen from outside
+// (orbit, the near walls cut away) or from the centre. ?params=… is passed to the experience; ?cam=orbit|inside; ?turn=s per orbit.
+import * as THREE from 'three/webgpu';
+const qs = new URLSearchParams(location.search);
+const f = document.getElementById('f');
+f.src = '/experiences/foco/index.html?' + (qs.get('params') ? 'params=' + encodeURIComponent(qs.get('params')) + '&' : '') + 'scale=0.5&capture&preserve&demo=' + (qs.get('demo') || '0');
+const cv = document.getElementById('v');
+const renderer = new THREE.WebGPURenderer({ canvas: cv, antialias: true, forceWebGL: true });
+await renderer.init();
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight, false);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x050505);
+const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.05, 100);
+// wait for the experience
+let fw = null; for (let i = 0; i < 200 && !(fw = f.contentWindow) || !fw.__foco || !fw.__vtDev; i++) await new Promise((r) => setTimeout(r, 100));
+const vt = fw.__vtDev, src = f.contentDocument.querySelector('canvas');
+const copy = document.createElement('canvas'); copy.width = src.width; copy.height = src.height; const c2 = copy.getContext('2d');
+const tex = new THREE.CanvasTexture(copy); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+const SW = vt.size.width, walls = vt.walls, W = (walls[0].width + walls[2].width) / 2, D = (walls[1].width + walls[3].width) / 2, H = walls[0].height || 3.75;
+const mat = new THREE.MeshBasicMaterial({ map: tex });
+function wall(i, cx, cz, ry, w) {
+  const g = new THREE.PlaneGeometry(w, H), uv = g.attributes.uv, r = walls[i].rect, u0 = r.x / SW, u1 = (r.x + r.w) / SW;
+  for (let k = 0; k < uv.count; k++) uv.setX(k, u0 + uv.getX(k) * (u1 - u0));
+  const m = new THREE.Mesh(g, mat); m.position.set(cx, H / 2, cz); m.rotation.y = ry; scene.add(m);
+}
+wall(0, 0, -D / 2, 0, W); wall(1, W / 2, 0, -Math.PI / 2, D); wall(2, 0, D / 2, Math.PI, W); wall(3, -W / 2, 0, Math.PI / 2, D);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshBasicMaterial({ color: 0x0b0b0b })); floor.rotation.x = -Math.PI / 2; scene.add(floor);
+// a dancer for scale (1.70 m), a dark figure in the room
+const body = new THREE.Group(), dark = new THREE.MeshBasicMaterial({ color: 0x1a1a1a });
+const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.75, 6, 12), dark); torso.position.y = 1.05; body.add(torso);
+const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), dark); head.position.y = 1.6; body.add(head);
+for (const s of [-1, 1]) { const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.7, 4, 8), dark); leg.position.set(s * 0.1, 0.42, 0); body.add(leg); const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.6, 4, 8), dark); arm.position.set(s * 0.3, 1.15, 0); arm.rotation.z = s * 0.5; body.add(arm); }
+body.position.set(0.6, 0, -1.4); scene.add(body);
+const mode = qs.get('cam') || 'orbit', turn = +qs.get('turn') || 24;
+const t0 = performance.now();
+renderer.setAnimationLoop(() => {
+  const t = (performance.now() - t0) / 1000, a = (t / turn) * Math.PI * 2;
+  if (mode === 'inside') { cam.fov = 80; cam.position.set(0, 1.6, 0); cam.lookAt(Math.sin(a) * 5, 1.5, -Math.cos(a) * 5); }
+  else { cam.fov = 42; cam.position.set(Math.sin(a) * 11, 7.2, Math.cos(a) * 11); cam.lookAt(0, 1.0, 0); }
+  cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
+  // cut away the walls between the camera and the centre (seen from outside)
+  for (const m of scene.children) if (m.isMesh && m.geometry.type === 'PlaneGeometry' && m !== floor) { const n = new THREE.Vector3(0, 0, 1).applyQuaternion(m.quaternion); m.visible = mode === 'inside' || n.dot(cam.position.clone().sub(m.position)) > 0; }
+  c2.drawImage(src, 0, 0); tex.needsUpdate = true;
+  renderer.render(scene, cam);
+});
+window.__view = { ready: true, frame: f, probe: () => { const d = c2.getImageData(0, 0, copy.width, copy.height).data; let s = 0; for (let i = 0; i < d.length; i += 4000) s += d[i]; return [copy.width, copy.height, s / (d.length / 4000)]; } };
+</script>
+</body>
+</html>

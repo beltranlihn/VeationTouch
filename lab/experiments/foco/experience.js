@@ -9,7 +9,7 @@ import { connectExperience } from '/experiences/runtime.js';
 const vt = await connectExperience();
 const canvas = document.getElementById('c');
 canvas.width = vt.size.width; canvas.height = vt.size.height;
-const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: new URLSearchParams(location.search).has('preserve') });   // (?preserve: the lab's 3D view reads the canvas)
 if (!gl) { document.body.textContent = 'WebGL2 is not available on this machine.'; throw new Error('WebGL2 is not available'); }
 
 const P = Object.assign({ mode: 'mixed', size: 2.6, height: 1.4, softness: 0.22, brightness: 1, reveal: 'mix', revealK: 0.8, turnTime: 30, direction: 'right', beam: 'spot', every: 7, lighthouseShare: 0.25, hold: 2.5, grain: 0.6, flicker: 0.5, glitch: 0.4, tone: 'silver' }, vt.params);
