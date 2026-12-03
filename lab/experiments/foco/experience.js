@@ -1,0 +1,216 @@
+// Foco — a film spotlight for a performer (Beltrán, 03-12-2026; refs: a soft white follow-spot on black, B&W film, hard glitch cuts).
+// A large soft spot opens on the walls and reveals a room behind them (the Ressonància square, baked, in black and white). It wanders by
+// itself, turns round the room like a lighthouse at a constant speed (so a dancer can follow it), or follows a hand (touch: it opens
+// there; drag: it follows; let go: it stays `hold` s and closes). Film: grain, flicker, dust, gate weave; now and then a glitch
+// (a negative frame, a torn band, a hard threshold, a mirrored image, a gate slip, an echo of the spot).
+// WebGL2, one full-strip pass, no simulation. Seamless round the room (circular x). Hands by stroke.
+import { connectExperience } from '/experiences/runtime.js';
+
+const vt = await connectExperience();
+const canvas = document.getElementById('c');
+canvas.width = vt.size.width; canvas.height = vt.size.height;
+const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+if (!gl) { document.body.textContent = 'WebGL2 is not available on this machine.'; throw new Error('WebGL2 is not available'); }
+
+const P = Object.assign({ mode: 'mixed', size: 2.6, height: 1.4, softness: 0.22, brightness: 1, reveal: 'mix', revealK: 0.8, turnTime: 30, direction: 'right', beam: 'spot', every: 7, lighthouseShare: 0.25, hold: 2.5, grain: 0.6, flicker: 0.5, glitch: 0.4, tone: 'silver' }, vt.params);
+vt.on('params', (p) => Object.assign(P, p));
+const SW = vt.size.width, SH = vt.size.height;
+const PPM = vt.walls.reduce((a, w) => a + w.pxPerM, 0) / vt.walls.length;          // render px per metre (the walls differ by ~1 %)
+const wallOf = (x) => vt.walls.find((w) => x >= w.rect.x && x < w.rect.x + w.rect.w) || vt.walls[0];
+const yPx = (x, m) => { const w = wallOf(x); return w.rect.y + w.rect.h - m * w.pxPerM; };   // metres from the floor → px from the top
+const wrapX = (x) => ((x % SW) + SW) % SW;
+let seed = 1234567; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+const R = (a, b) => a + (b - a) * rnd();
+
+// ------------------------------------------------------------------------------------------------ shaders
+const HEAD = '#version 300 es\nprecision highp float;\n';
+const VS = HEAD + 'void main(){ vec2 p = vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2)); gl_Position = vec4(p*2.0-1.0, 0.0, 1.0); }';
+const NS = 10;
+const FS = HEAD + `
+uniform vec2 uRes; uniform float uTime, uSeed, uGrain, uFlick, uBright, uRevealK, uSoft;
+uniform vec4 uS[${NS}];   // x px, y px (from top), radius px, alpha
+uniform vec4 uQ[${NS}];   // layer (0 plaza, 1 night, 2 mosaic, -1 light), beam (0 round, 1 tall), mirror, glow
+uniform sampler2D uL0, uL1, uL2;
+uniform vec4 uG;          // glitch: invert, tear, threshold, slip (each 0..1)
+uniform vec2 uWeave; uniform vec3 uTone;
+out vec4 o;
+float h1(float n){ return fract(sin(n) * 43758.5453); }
+float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float layerAt(float L, vec2 uv){ return L < 0.5 ? texture(uL0, uv).r : L < 1.5 ? texture(uL1, uv).r * 1.8 : texture(uL2, uv).r; }
+void main(){
+  vec2 fc = gl_FragCoord.xy; fc.y = uRes.y - fc.y;       // px from the top, like the hands
+  // a torn band: a horizontal strip slides sideways for a moment
+  float band = step(0.5, uG.y) * step(abs(fc.y - uRes.y * h1(uSeed * 3.1)), uRes.y * 0.07);
+  fc.x += band * uRes.y * 0.25 * (h1(uSeed * 7.7) - 0.5) + uWeave.x;
+  fc.y += uWeave.y + uG.w * uRes.y * 0.12;               // gate weave, and a slip
+  vec2 uv = vec2(fract(fc.x / uRes.x), clamp(fc.y / uRes.y, 0.0, 1.0));
+  float light = 0.0, img = 0.0, wsum = 0.0;
+  for (int i = 0; i < ${NS}; i++) {
+    vec4 s = uS[i]; if (s.w <= 0.001) continue;
+    vec4 q = uQ[i];
+    float dx = fc.x - s.x; dx -= uRes.x * floor(dx / uRes.x + 0.5);   // round the room
+    float dy = fc.y - s.y;
+    vec2 d = vec2(dx, dy) / vec2(s.z, s.z * mix(1.0, 3.2, q.y));      // a tall beam: stretched up and down
+    float r = length(d);
+    float edge = 1.0 - smoothstep(1.0 - uSoft, 1.0 + uSoft * 0.35, r);  // the disc, soft at the rim
+    float hot = 1.0 + 0.18 * (1.0 - r * r) * edge;                     // a hotter centre
+    float halo = exp(-max(r - 1.0, 0.0) * 5.0) * 0.06 * q.w;           // a little light spilling past the rim
+    float k = (edge * hot + halo) * s.w;
+    light += k;
+    if (q.x > -0.5) {
+      vec2 lu = uv; if (q.z > 0.5) lu.y = 1.0 - lu.y;                   // the mirrored image (a glitch)
+      img += layerAt(q.x, lu) * k; wsum += k;
+    } else { wsum += k; img += k; }
+  }
+  float im = wsum > 1e-4 ? img / wsum : 0.0;
+  // inside the light: the room behind (lifted, so the light still reads as light), outside: nothing but the faintest room
+  float lit = light * mix(1.0, 0.1 + 1.55 * pow(im, 1.25), uRevealK) * uBright;   // high-contrast print: the room's darks stay dark
+  float base = 0.004 + 0.008 * texture(uL0, uv).r;
+  float v = base + lit;
+  // film
+  float t = floor(uTime * 24.0);
+  float g = (fract(sin(dot(fc, vec2(12.9898, 78.233)) + t * 1.618) * 43758.5453) - 0.5) * 0.18 * uGrain * (0.3 + 0.7 * min(v, 1.0));
+  v += g;
+  vec2 dc = floor(fc / 4.0); float dr = fract(sin(dot(dc, vec2(12.9898, 78.233)) + t * 0.6180339) * 43758.5453);
+  float dust = step(1.0 - 0.00025 * uFlick, dr) * 0.6 * uFlick;
+  float scratch = step(0.9985, h1(floor(fc.x / 2.0) + t * 0.01 * 0.0 + floor(uTime * 3.0) * 17.0)) * 0.25 * uFlick * step(0.6, h1(t * 1.7));
+  v = v + dust * (0.4 + v) + scratch * (0.2 + v);
+  v *= 1.0 + (h1(t) - 0.5) * 0.12 * uFlick;
+  v = mix(v, step(0.42, v) * 1.1, uG.z);                  // a hard threshold
+  v = clamp(v, 0.0, 1.4);
+  v = mix(v, 1.0 - min(v, 1.0), uG.x);                    // a negative frame
+  vec3 col = v * uTone;
+  col = col / (1.0 + col * 0.15);
+  o = vec4(pow(max(col, 0.0), vec3(1.0 / 1.05)), 1.0);
+}`;
+function program(vs, fs) {
+  const mk = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const full = gl.getActiveUniform(p, i).name; u[full.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, full); }
+  return { p, u };
+}
+const prog = program(VS, FS), vao = gl.createVertexArray();
+function texture(url, unit) {
+  const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]));
+  const img = new Image(); img.onload = () => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); };
+  img.src = new URL(url, import.meta.url).href;
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  return t;
+}
+const layers = [texture('./room-plaza.png', 0), texture('./room-night.png', 1), texture('./room-mosaic.png', 2)];
+
+// ------------------------------------------------------------------------------------------------ the spots
+// { x, y (px), r (px), a, want (0..1), kind: 'auto'|'hand'|'house', layer, beam, life, t, tx, ty (targets), vx }
+const spots = [];
+const LAYER = { plaza: 0, night: 1, mosaic: 2, light: -1 };
+const pickLayer = () => P.reveal === 'mix' ? [0, 0, 1][Math.floor(rnd() * 3)] : (LAYER[P.reveal] ?? 0);
+const radius = () => (P.size / 2) * PPM;
+function open(kind, x, yM, extra = {}) {
+  const s = { kind, x: wrapX(x), y: yPx(wrapX(x), yM), r: radius(), a: 0, want: 1, layer: pickLayer(), beam: 0, t: 0, life: 1e9, mirror: 0, glow: 1, iris: 0, ...extra };
+  spots.push(s); if (spots.length > NS) spots.splice(spots.findIndex((o) => o.want === 0) >= 0 ? spots.findIndex((o) => o.want === 0) : 0, 1);
+  return s;
+}
+// by itself: a spot opens somewhere (not where the last one was), stays, maybe drifts, and closes; now and then the lighthouse
+let nextAuto = 1.5, lastX = 0, house = null, houseUntil = 0;
+const handSpots = new Map();   // stroke → spot
+let lastHand = -1e9, time = 0;
+
+// glitches
+const G = { invert: 0, tear: 0, thr: 0, slip: 0, until: 0, kind: '', next: 4, seed: 1 };
+function glitchStep(dt) {
+  if (P.glitch <= 0.001) { G.invert = G.tear = G.thr = G.slip = 0; return; }
+  if (time >= G.until) { G.invert = G.tear = G.thr = G.slip = 0; G.kind = ''; for (const s of spots) if (s.mirrorG) { s.mirror = 0; s.mirrorG = false; } }
+  if (time >= G.next) {
+    const k = ['invert', 'tear', 'thr', 'slip', 'mirror', 'echo', 'cut'][Math.floor(rnd() * 7)];
+    const dur = k === 'mirror' ? R(0.4, 0.9) : k === 'thr' ? R(0.1, 0.35) : R(0.05, 0.18);
+    G.kind = k; G.until = time + dur; G.seed = rnd() * 1000; G.next = time + R(2.5, 9) / Math.max(0.1, P.glitch);
+    if (k === 'invert') G.invert = 1; if (k === 'tear') G.tear = 1; if (k === 'thr') G.thr = 1; if (k === 'slip') G.slip = rnd() < 0.5 ? 1 : -1;
+    const live = spots.filter((s) => s.a > 0.5);
+    if (k === 'mirror') for (const s of live) { s.mirror = 1; s.mirrorG = true; }
+    if (k === 'echo' && live.length) { const s = live[Math.floor(rnd() * live.length)]; open('echo', s.x + (rnd() < 0.5 ? -1 : 1) * s.r * R(1.3, 2.2), (SH - s.y) / PPM * 0 + P.height + R(-0.3, 0.3), { layer: s.layer, life: R(0.12, 0.3), iris: 1, a: 0.9 }); }
+    if (k === 'cut' && live.length) { const s = live[Math.floor(rnd() * live.length)]; s.layer = (s.layer + 1 + Math.floor(rnd() * 2)) % 3; }   // a hard cut to another room
+  }
+}
+
+function step(dt) {
+  time += dt;
+  const mode = P.mode;
+  const hands = mode === 'auto' || mode === 'lighthouse' ? [] : vt.hands();
+  if (hands.length) lastHand = time;
+  // ---- hands: a spot per stroke, opening at the hand, following it; on release it stays `hold` s and closes
+  const seen = new Set();
+  for (const h of hands) {
+    seen.add(h.stroke);
+    const w = vt.walls.find((q) => q.id === h.wallId) || wallOf(h.x);
+    const hy = (w.rect.y + w.rect.h - h.y) / w.pxPerM;                         // m from the floor
+    const yM = P.height + 0.35 * (Math.min(2.2, hy) - P.height);                 // the body's height, leaning a little to the hand
+    let s = handSpots.get(h.stroke);
+    if (!s) { s = open('hand', h.x, yM, { iris: 0 }); handSpots.set(h.stroke, s); }
+    s.tx = h.x; s.ty = yPx(wrapX(h.x), yM); s.want = 1; s.lastSeen = time;
+  }
+  for (const [k, s] of handSpots) if (!seen.has(k)) { if (time - (s.lastSeen ?? time) > P.hold) { s.want = 0; handSpots.delete(k); } }
+  // ---- the lighthouse: one spot round the room at a constant speed
+  const autoOn = mode === 'auto' || (mode === 'mixed' && time - lastHand > 6);
+  const wantHouse = mode === 'lighthouse' || (autoOn && time < houseUntil);
+  if (wantHouse && !house) { house = open('house', mode === 'lighthouse' ? vt.walls[0].rect.x + vt.walls[0].rect.w / 2 : lastX, P.height, { layer: pickLayer() }); }
+  if (house) {
+    house.beam = P.beam === 'beam' ? 1 : 0;
+    const v = (P.direction === 'left' ? -1 : 1) * SW / Math.max(4, P.turnTime);
+    house.x = wrapX(house.x + v * dt); house.y = yPx(house.x, P.height); house.r = radius();
+    if (!wantHouse) { house.want = 0; house = null; }
+  }
+  // ---- by itself: a new spot now and then (one or two at once), sometimes the lighthouse for a turn or two
+  if (autoOn && !house) {
+    nextAuto -= dt;
+    if (nextAuto <= 0) {
+      nextAuto = P.every * R(0.6, 1.4);
+      if (rnd() < P.lighthouseShare) { houseUntil = time + P.turnTime * (rnd() < 0.6 ? 1 : 2); }
+      else {
+        let x = R(0, SW); for (let k = 0; k < 8 && Math.abs(((x - lastX + SW / 2) % SW + SW) % SW - SW / 2) < SW * 0.15; k++) x = R(0, SW);
+        lastX = x;
+        const s = open('auto', x, P.height + R(-0.25, 0.3), { life: P.every * R(0.6, 1.1), drift: R(-1, 1) * 0.12 * PPM });
+        if (rnd() < 0.18) open('auto', x + SW / 2, P.height + R(-0.2, 0.2), { life: s.life * 0.7, layer: s.layer });   // across the room too
+      }
+    }
+  } else if (!autoOn) for (const s of spots) if (s.kind === 'auto') s.want = 0;
+  // ---- every spot: iris open/close (with a lamp's stutter), follow, drift, life
+  for (const s of spots) {
+    s.t += dt;
+    if (s.kind === 'auto' || s.kind === 'echo') { if (s.t > s.life) s.want = 0; s.x = wrapX(s.x + (s.drift || 0) * dt); }
+    if (s.tx != null) { let d = s.tx - s.x; d -= SW * Math.round(d / SW); s.x = wrapX(s.x + d * (1 - Math.exp(-dt * 9))); s.y += (s.ty - s.y) * (1 - Math.exp(-dt * 9)); }
+    if (s.kind !== 'house') s.r += (radius() - s.r) * Math.min(1, dt * 3);
+    const rate = s.want ? (s.kind === 'hand' ? 5 : 1.6) : (s.kind === 'echo' ? 12 : 1.4);
+    s.iris += (s.want - s.iris) * (1 - Math.exp(-dt * rate));
+    const stutter = s.want && s.t < 0.45 ? (rnd() < 0.35 * P.flicker ? 0.35 : 1) : 1;     // the lamp strikes
+    s.a = Math.min(1, s.iris * 1.15) * stutter;
+  }
+  for (let i = spots.length - 1; i >= 0; i--) if (!spots[i].want && spots[i].iris < 0.003) spots.splice(i, 1);
+  glitchStep(dt);
+}
+
+const SA = new Float32Array(NS * 4), QA = new Float32Array(NS * 4);
+const TONES = { silver: [1, 1, 1], warm: [1.04, 0.98, 0.88], cold: [0.92, 0.98, 1.06] };
+vt.loop((dt) => {
+  step(dt);
+  SA.fill(0); QA.fill(0);
+  spots.slice(-NS).forEach((s, i) => {
+    const ir = 0.55 + 0.45 * Math.min(1, s.iris * 1.2);                     // the iris: the disc opens from smaller
+    SA.set([s.x, s.y, s.r * ir, s.a], i * 4); QA.set([s.layer, s.beam || 0, s.mirror || 0, s.glow ?? 1], i * 4);
+  });
+  gl.viewport(0, 0, SW, SH); gl.useProgram(prog.p); gl.bindVertexArray(vao);
+  const u = prog.u;
+  gl.uniform2f(u.uRes, SW, SH); gl.uniform1f(u.uTime, time); gl.uniform1f(u.uSeed, G.seed);
+  gl.uniform1f(u.uGrain, P.grain); gl.uniform1f(u.uFlick, P.flicker); gl.uniform1f(u.uBright, P.brightness); gl.uniform1f(u.uRevealK, P.reveal === 'light' ? 0 : P.revealK); gl.uniform1f(u.uSoft, P.softness);
+  gl.uniform4fv(u.uS, SA); gl.uniform4fv(u.uQ, QA);
+  gl.uniform4f(u.uG, G.invert, G.tear, G.thr, G.slip);
+  const wv = P.flicker * 1.5 * (SH / 912); gl.uniform2f(u.uWeave, Math.sin(time * 7.3) * wv * 0.6 + (rnd() - 0.5) * wv * 0.4, Math.sin(time * 5.1 + 1) * wv);
+  gl.uniform3fv(u.uTone, TONES[P.tone] || TONES.silver);
+  gl.uniform1i(u.uL0, 0); gl.uniform1i(u.uL1, 1); gl.uniform1i(u.uL2, 2);
+  for (let i = 0; i < 3; i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, layers[i]); }
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}, gl);
+try { window.__foco = { spots, P, G }; } catch { /* no window */ }

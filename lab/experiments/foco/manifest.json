@@ -1,0 +1,27 @@
+{
+  "id": "foco",
+  "name": "Foco",
+  "description": "A film spotlight for a performer: black and white, grain and glitches. A large soft spot opens on the walls and reveals a room behind them; it can wander by itself, turn round the room like a lighthouse at a constant speed, or follow a hand.",
+  "kind": "visual",
+  "entry": "index.html",
+  "params": [
+    {"key": "mode", "label": "Mode", "type": "select", "default": "mixed", "options": [["mixed", "Mixed (hands, or by itself when nobody touches)"], ["auto", "By itself"], ["lighthouse", "Lighthouse (turns round the room)"], ["interactive", "Hands only"]]},
+    {"key": "size", "label": "Spot diameter", "type": "number", "min": 1, "max": 4.5, "step": 0.1, "default": 2.6, "unit": "m"},
+    {"key": "height", "label": "Spot centre height", "type": "number", "min": 0.8, "max": 2.4, "step": 0.05, "default": 1.4, "unit": "m"},
+    {"key": "softness", "label": "Edge softness", "type": "number", "min": 0.02, "max": 0.6, "step": 0.01, "default": 0.22},
+    {"key": "brightness", "label": "Brightness", "type": "number", "min": 0.3, "max": 2, "step": 0.05, "default": 1},
+    {"key": "reveal", "label": "What the light reveals", "type": "select", "default": "mix", "options": [["mix", "A different room each time"], ["plaza", "The square"], ["night", "The square at night"], ["mosaic", "The mosaic"], ["light", "Only light"]]},
+    {"key": "revealK", "label": "Image inside the light", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.8},
+    {"key": "turnTime", "label": "Lighthouse: one turn", "type": "number", "min": 8, "max": 120, "step": 1, "default": 30, "unit": "s"},
+    {"key": "direction", "label": "Lighthouse direction", "type": "select", "default": "right", "options": [["right", "To the right (P4 → P1)"], ["left", "To the left"]]},
+    {"key": "beam", "label": "Lighthouse shape", "type": "select", "default": "spot", "options": [["spot", "A round spot"], ["beam", "A tall beam"]]},
+    {"key": "every", "label": "By itself: a new spot every", "type": "number", "min": 2, "max": 30, "step": 0.5, "default": 7, "unit": "s"},
+    {"key": "lighthouseShare", "label": "By itself: lighthouse turns", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.25},
+    {"key": "hold", "label": "Hands: light stays after release", "type": "number", "min": 0, "max": 15, "step": 0.5, "default": 2.5, "unit": "s"},
+    {"key": "grain", "label": "Film grain", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.6},
+    {"key": "flicker", "label": "Flicker and dust", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
+    {"key": "glitch", "label": "Glitches", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.4},
+    {"key": "tone", "label": "Tone", "type": "select", "default": "silver", "options": [["silver", "Silver (neutral)"], ["warm", "Warm print"], ["cold", "Cold"]]}
+  ],
+  "lab": {"help": [["mode", "mixed / auto / lighthouse / interactive"], ["click", "a hand: the spot follows it"]]}
+}
