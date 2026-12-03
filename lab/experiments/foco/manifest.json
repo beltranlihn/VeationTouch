@@ -27,6 +27,7 @@
     {"key": "strobe", "label": "Music: strobe when loud and dense", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
     {"key": "whiteHits", "label": "Music: a white frame on big hits", "type": "bool", "default": true},
     {"key": "warp", "label": "Music: the bass bends the picture", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
+    {"key": "blink", "label": "Blinking (a failing lamp)", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.6},
     {"key": "tone", "label": "Tone", "type": "select", "default": "silver", "options": [["silver", "Silver (neutral)"], ["warm", "Warm print"], ["cold", "Cold"]]}
   ],
   "lab": {"help": [["mode", "mixed / auto / lighthouse / interactive"], ["click", "a hand: the spot follows it"]]}

@@ -12,7 +12,7 @@ canvas.width = vt.size.width; canvas.height = vt.size.height;
 const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: new URLSearchParams(location.search).has('preserve') });   // (?preserve: the lab's 3D view reads the canvas)
 if (!gl) { document.body.textContent = 'WebGL2 is not available on this machine.'; throw new Error('WebGL2 is not available'); }
 
-const P = Object.assign({ mode: 'mixed', size: 2.6, height: 1.4, softness: 0.22, brightness: 1, reveal: 'mix', revealK: 0.8, turnTime: 30, direction: 'right', beam: 'spot', every: 7, lighthouseShare: 0.25, hold: 2.5, grain: 0.6, flicker: 0.5, glitch: 0.4, tone: 'silver', flash: 0.6, flashEvery: 22, react: 0.7, strobe: 0.5, whiteHits: true, warp: 0.5 }, vt.params);
+const P = Object.assign({ mode: 'mixed', size: 2.6, height: 1.4, softness: 0.22, brightness: 1, reveal: 'mix', revealK: 0.8, turnTime: 30, direction: 'right', beam: 'spot', every: 7, lighthouseShare: 0.25, hold: 2.5, grain: 0.6, flicker: 0.5, glitch: 0.4, tone: 'silver', flash: 0.6, flashEvery: 22, react: 0.7, strobe: 0.5, whiteHits: true, warp: 0.5, blink: 0.6 }, vt.params);
 vt.on('params', (p) => Object.assign(P, p));
 const SW = vt.size.width, SH = vt.size.height;
 const PPM = vt.walls.reduce((a, w) => a + w.pxPerM, 0) / vt.walls.length;          // render px per metre (the walls differ by ~1 %)
@@ -202,6 +202,13 @@ function onAudioOnset(m) {
     G.invert = g === 'invert' ? 1 : 0; G.tear = g === 'tear' ? 1 : 0; G.thr = g === 'thr' ? 1 : 0; G.slip = g === 'slip' ? (rnd() < 0.5 ? 0.4 : -0.4) : 0;
   }
 }
+// the whole picture blinks too: two to five frames of black, now and then
+const EYE = { next: 4, until: 0 };
+function eyeStep() {
+  if (P.blink <= 0) return 1;
+  if (time >= EYE.next) { EYE.until = time + R(2, 5) / 24; EYE.next = time + R(3, 12) / P.blink; }
+  return time < EYE.until ? 0.02 : 1;
+}
 function audioStep(dt) {
   const live = time - A.at < 0.5, k = P.react;
   A.onsets = A.onsets.filter((t) => time - t < 2);
@@ -271,7 +278,14 @@ function step(dt) {
     const rate = s.want ? (s.kind === 'hand' ? 5 : 1.6) : (s.kind === 'echo' ? 12 : 1.4);
     s.iris += (s.want - s.iris) * (1 - Math.exp(-dt * rate));
     const stutter = s.want && s.t < 0.45 ? (rnd() < 0.35 * P.flicker ? 0.35 : 1) : 1;     // the lamp strikes
-    s.a = Math.min(1, s.iris * 1.15) * stutter;
+    // (03-12, Beltrán: «haz que pestañee») a failing lamp: now and then a burst of blinks, off for a frame or a few
+    if (P.blink > 0 && s.want) {
+      if (!s.blinkAt) s.blinkAt = time + R(1, 6) / P.blink;
+      if (time >= s.blinkAt && !s.blinkTo) { s.blinkTo = time + R(0.25, 1.1); }
+      if (s.blinkTo && time > s.blinkTo) { s.blinkTo = 0; s.blinkAt = time + R(1.5, 7) / P.blink; }
+    }
+    const blinkOff = s.blinkTo ? (rnd() < 0.45 ? 0.04 : rnd() < 0.5 ? 0.55 : 1) : 1;
+    s.a = Math.min(1, s.iris * 1.15) * stutter * blinkOff;
   }
   for (let i = spots.length - 1; i >= 0; i--) if (!spots[i].want && spots[i].iris < 0.003) spots.splice(i, 1);
   glitchStep(dt);
@@ -292,7 +306,7 @@ vt.loop((dt) => {
   gl.uniform1f(u.uGrain, P.grain); gl.uniform1f(u.uFlick, P.flicker); gl.uniform1f(u.uBright, P.brightness); gl.uniform1f(u.uRevealK, P.reveal === 'light' ? 0 : P.revealK); gl.uniform1f(u.uSoft, P.softness);
   gl.uniform4fv(u.uS, SA); gl.uniform4fv(u.uQ, QA);
   gl.uniform4f(u.uG, G.invert, G.tear, G.thr, G.slip);
-  gl.uniform4f(u.uF, F.flash, F.burnR, F.leakX, F.leakK); gl.uniform4f(u.uA, A.warp, A.strobeMul ?? 1, A.grain, A.pulse); gl.uniform2f(u.uFB, F.bx, F.by);
+  gl.uniform4f(u.uF, F.flash, F.burnR, F.leakX, F.leakK); gl.uniform4f(u.uA, A.warp, (A.strobeMul ?? 1) * eyeStep(), A.grain, A.pulse); gl.uniform2f(u.uFB, F.bx, F.by);
   const wv = P.flicker * 1.5 * (SH / 912); gl.uniform2f(u.uWeave, Math.sin(time * 7.3) * wv * 0.6 + (rnd() - 0.5) * wv * 0.4, Math.sin(time * 5.1 + 1) * wv);
   gl.uniform3fv(u.uTone, TONES[P.tone] || TONES.silver);
   gl.uniform1i(u.uL0, 0); gl.uniform1i(u.uL1, 1); gl.uniform1i(u.uL2, 2);
