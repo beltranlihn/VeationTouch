@@ -23,6 +23,10 @@
     {"key": "glitch", "label": "Glitches", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.4},
     {"key": "flash", "label": "Whole room: flashes, burns, light leaks", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.6},
     {"key": "flashEvery", "label": "Whole room: about every", "type": "number", "min": 5, "max": 120, "step": 1, "default": 22, "unit": "s"},
+    {"key": "react", "label": "Music: how much the light reacts", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.7},
+    {"key": "strobe", "label": "Music: strobe when loud and dense", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
+    {"key": "whiteHits", "label": "Music: a white frame on big hits", "type": "bool", "default": true},
+    {"key": "warp", "label": "Music: the bass bends the picture", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.5},
     {"key": "tone", "label": "Tone", "type": "select", "default": "silver", "options": [["silver", "Silver (neutral)"], ["warm", "Warm print"], ["cold", "Cold"]]}
   ],
   "lab": {"help": [["mode", "mixed / auto / lighthouse / interactive"], ["click", "a hand: the spot follows it"]]}

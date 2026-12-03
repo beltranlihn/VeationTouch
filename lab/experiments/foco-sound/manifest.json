@@ -1,0 +1,13 @@
+{
+  "id": "foco-sound",
+  "name": "Foco — sound",
+  "description": "Plays the performance's track through the room (every wall, the low end on the sub) and listens to it: bands, level, onsets and hits go to Foco, so the light glitches, flashes white, strobes and warps with the music.",
+  "kind": "sound",
+  "entry": "sound.js",
+  "params": [
+    {"key": "volume", "label": "Track volume", "type": "number", "min": 0, "max": 1.5, "step": 0.01, "default": 0.8},
+    {"key": "sub", "label": "Sub", "type": "number", "min": 0, "max": 1.5, "step": 0.05, "default": 0.6},
+    {"key": "loop", "label": "Loop the track", "type": "bool", "default": true},
+    {"key": "test", "label": "Test pattern when there is no track", "type": "bool", "default": true}
+  ]
+}

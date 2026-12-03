@@ -12,7 +12,7 @@ canvas.width = vt.size.width; canvas.height = vt.size.height;
 const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: new URLSearchParams(location.search).has('preserve') });   // (?preserve: the lab's 3D view reads the canvas)
 if (!gl) { document.body.textContent = 'WebGL2 is not available on this machine.'; throw new Error('WebGL2 is not available'); }
 
-const P = Object.assign({ mode: 'mixed', size: 2.6, height: 1.4, softness: 0.22, brightness: 1, reveal: 'mix', revealK: 0.8, turnTime: 30, direction: 'right', beam: 'spot', every: 7, lighthouseShare: 0.25, hold: 2.5, grain: 0.6, flicker: 0.5, glitch: 0.4, tone: 'silver', flash: 0.6, flashEvery: 22 }, vt.params);
+const P = Object.assign({ mode: 'mixed', size: 2.6, height: 1.4, softness: 0.22, brightness: 1, reveal: 'mix', revealK: 0.8, turnTime: 30, direction: 'right', beam: 'spot', every: 7, lighthouseShare: 0.25, hold: 2.5, grain: 0.6, flicker: 0.5, glitch: 0.4, tone: 'silver', flash: 0.6, flashEvery: 22, react: 0.7, strobe: 0.5, whiteHits: true, warp: 0.5 }, vt.params);
 vt.on('params', (p) => Object.assign(P, p));
 const SW = vt.size.width, SH = vt.size.height;
 const PPM = vt.walls.reduce((a, w) => a + w.pxPerM, 0) / vt.walls.length;          // render px per metre (the walls differ by ~1 %)
@@ -35,6 +35,7 @@ uniform vec4 uG;          // glitch: invert, tear, threshold, slip (each 0..1)
 uniform vec2 uWeave; uniform vec3 uTone;
 uniform vec4 uF;          // whole-room events: flash level, burn radius px (<0 none), leak x px, leak level
 uniform vec2 uFB;         // the burn's centre (px)
+uniform vec4 uA;          // the music: warp (px), strobe (multiplier), grain boost, spot pulse
 out vec4 o;
 float h1(float n){ return fract(sin(n) * 43758.5453); }
 float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -46,6 +47,8 @@ void main(){
   float band = step(0.5, uG.y) * step(abs(fc.y - uRes.y * h1(uSeed * 3.1)), uRes.y * 0.07);
   fc.x += band * uRes.y * 0.25 * (h1(uSeed * 7.7) - 0.5) + uWeave.x;
   fc.y += uWeave.y + uG.w * uRes.y * 0.12;               // gate weave, and a slip
+  fc.x += uA.x * sin(fc.y / (uRes.y * 0.07) + uTime * 9.0) + uA.x * 0.5 * sin(fc.y / (uRes.y * 0.021) - uTime * 23.0);   // the bass bends the picture
+  fc.y += uA.x * 0.25 * sin(fc.x / (uRes.y * 0.15) + uTime * 6.0);
   vec2 uv = vec2(fract(fc.x / uRes.x), clamp(fc.y / uRes.y, 0.0, 1.0));
   float light = 0.0, img = 0.0, wsum = 0.0;
   for (int i = 0; i < ${NS}; i++) {
@@ -53,7 +56,7 @@ void main(){
     vec4 q = uQ[i];
     float dx = fc.x - s.x; dx -= uRes.x * floor(dx / uRes.x + 0.5);   // round the room
     float dy = fc.y - s.y;
-    vec2 d = vec2(dx, dy) / vec2(s.z, s.z * mix(1.0, 3.2, q.y));      // a tall beam: stretched up and down
+    vec2 d = vec2(dx, dy) / (vec2(s.z, s.z * mix(1.0, 3.2, q.y)) * (1.0 + uA.w));      // a tall beam: stretched up and down
     float r = length(d);
     float edge = 1.0 - smoothstep(1.0 - uSoft, 1.0 + uSoft * 0.35, r);  // the disc, soft at the rim
     float hot = 1.0 + 0.18 * (1.0 - r * r) * edge;                     // a hotter centre
@@ -92,7 +95,7 @@ void main(){
   }
   // film
   float t = floor(uTime * 24.0);
-  float g = (fract(sin(dot(fc, vec2(12.9898, 78.233)) + t * 1.618) * 43758.5453) - 0.5) * 0.18 * uGrain * (0.3 + 0.7 * min(v, 1.0));
+  float g = (fract(sin(dot(fc, vec2(12.9898, 78.233)) + t * 1.618) * 43758.5453) - 0.5) * 0.18 * uGrain * (1.0 + uA.z) * (0.3 + 0.7 * min(v, 1.0));
   v += g;
   vec2 dc = floor(fc / 4.0); float dr = fract(sin(dot(dc, vec2(12.9898, 78.233)) + t * 0.6180339) * 43758.5453);
   float dust = step(1.0 - 0.00025 * uFlick, dr) * 0.6 * uFlick;
@@ -100,6 +103,7 @@ void main(){
   v = v + dust * (0.4 + v) + scratch * (0.2 + v);
   v *= 1.0 + (h1(t) - 0.5) * 0.12 * uFlick;
   v = mix(v, step(0.42, v) * 1.1, uG.z);                  // a hard threshold
+  v *= uA.y;
   v = clamp(v, 0.0, 1.4);
   v = mix(v, 1.0 - min(v, 1.0), uG.x);                    // a negative frame
   vec3 col = v * uTone + burnCol * (1.0 - uG.x) + vec3(0.12, 0.05, -0.04) * leak;
@@ -163,7 +167,7 @@ function glitchStep(dt) {
 const F = { kind: '', t0: 0, dur: 0, next: 9, flash: 0, burnR: -1, bx: 0, by: 0, leakX: 0, leakK: 0, v: 0 };
 function roomStep(dt) {
   F.flash = 0; F.leakK = 0; F.burnR = -1;
-  if (P.flash <= 0.001) return;
+  if (P.flash <= 0.001 && F.kind !== 'white') return;
   if (!F.kind && time >= F.next) {
     const r = rnd(); F.kind = F.force || (r < 0.45 ? 'flash' : r < 0.75 ? 'burn' : 'leak'); F.force = ''; F.t0 = time;
     F.dur = F.kind === 'flash' ? R(0.9, 2.6) : F.kind === 'burn' ? R(1.4, 2.4) : R(2.5, 4.5);
@@ -171,8 +175,9 @@ function roomStep(dt) {
   }
   if (!F.kind) return;
   const u = (time - F.t0) / F.dur, k = P.flash;
-  if (u >= 1) { F.kind = ''; F.next = time + P.flashEvery * R(0.5, 1.5); return; }
-  if (F.kind === 'flash') {   // up at once, strobing on the film's frames, dying out
+  if (u >= 1) { if (F.kind !== 'white') F.next = time + P.flashEvery * R(0.5, 1.5); F.kind = ''; return; }
+  if (F.kind === 'white') { F.flash = 2.2; }   // a hit: a white frame
+  else if (F.kind === 'flash') {   // up at once, strobing on the film's frames, dying out
     const f = Math.floor(time * 24), on = ((Math.sin(f * 12.9898) * 43758.5453) % 1 + 1) % 1;
     F.flash = k * (u < 0.08 ? 1.2 : (1 - u) * (0.35 + 0.9 * (on > 0.45 ? 1 : 0.15)));
   } else if (F.kind === 'burn') {   // the hole grows fast, then the frame is gone (black) for a moment
@@ -183,9 +188,39 @@ function roomStep(dt) {
   }
 }
 
+// the music (foco-sound): bands, level, onsets and hits over the channel 'foco'
+const A = { low: 0, mid: 0, high: 0, rms: 0, slow: 0, at: -1e9, warp: 0, pulse: 0, grain: 0, strobeUntil: 0, dens: 0, onsets: [], lastWhite: -1e9, pk: { low: 1e-4, high: 1e-4 } };
+try { const ch = new BroadcastChannel('foco'); ch.onmessage = (e) => { const m = e.data; if (m?.type !== 'audio') return; Object.assign(A, { low: m.low, mid: m.mid, high: m.high, rms: m.rms, slow: m.slow, at: time });
+  if (m.onset) onAudioOnset(m); }; } catch { /* no channel */ }
+function onAudioOnset(m) {
+  const k = P.react; if (k <= 0) return;
+  A.onsets.push(time); A.pulse = Math.max(A.pulse, 0.06 + 0.1 * k);
+  if (m.hit && P.whiteHits && time - A.lastWhite > 2.5) { A.lastWhite = time; F.kind = 'white'; F.t0 = time; F.dur = 0.1 + 0.08 * rnd(); }        // a white frame on a hit (at most one in 2.5 s)
+  else if (rnd() < 0.55 * k) {                                                                         // a short glitch on an onset
+    const g = ['tear', 'slip', 'invert', 'tear', 'thr'][Math.floor(rnd() * 5)]; G.until = time + R(0.04, 0.1); G.seed = rnd() * 1000;
+    G.invert = g === 'invert' ? 1 : 0; G.tear = g === 'tear' ? 1 : 0; G.thr = g === 'thr' ? 1 : 0; G.slip = g === 'slip' ? (rnd() < 0.5 ? 0.4 : -0.4) : 0;
+  }
+}
+function audioStep(dt) {
+  const live = time - A.at < 0.5, k = P.react;
+  A.onsets = A.onsets.filter((t) => time - t < 2);
+  A.dens = A.onsets.length / 2;                                                                       // onsets per second
+  const loud = live && A.rms > Math.max(0.05, A.slow * 1.15);
+  if (live && P.strobe > 0 && A.rms > A.slow * 1.3 && A.dens >= 2.5) A.strobeUntil = time + 0.3;   // dense and loud: strobe
+  const strobing = time < A.strobeUntil;
+  const sf = Math.floor(time * (8 + 8 * P.strobe));
+  A.strobeMul = strobing ? ((sf % 2) ? 1 : 0.05 + 0.3 * (1 - P.strobe)) : 1;
+  for (const b of ['low', 'high']) A.pk[b] = Math.max(A[b], A.pk[b] * Math.exp(-dt / 8));   // each band against its own recent peak: the track's level does not matter
+  const lowK = live ? Math.min(1, A.low / A.pk.low) : 0;
+  A.warp += ((P.warp * k * Math.pow(lowK, 3) * SH * 0.025) - A.warp) * Math.min(1, dt * 14);
+  A.grain += ((live ? 1.2 * Math.pow(A.high / A.pk.high, 2) * k : 0) - A.grain) * Math.min(1, dt * 8);
+  A.pulse *= Math.exp(-dt * 7);
+}
+
 function step(dt) {
   time += dt;
   roomStep(dt);
+  audioStep(dt);
   const mode = P.mode;
   const hands = mode === 'auto' || mode === 'lighthouse' ? [] : vt.hands();
   if (hands.length) lastHand = time;
@@ -255,11 +290,11 @@ vt.loop((dt) => {
   gl.uniform1f(u.uGrain, P.grain); gl.uniform1f(u.uFlick, P.flicker); gl.uniform1f(u.uBright, P.brightness); gl.uniform1f(u.uRevealK, P.reveal === 'light' ? 0 : P.revealK); gl.uniform1f(u.uSoft, P.softness);
   gl.uniform4fv(u.uS, SA); gl.uniform4fv(u.uQ, QA);
   gl.uniform4f(u.uG, G.invert, G.tear, G.thr, G.slip);
-  gl.uniform4f(u.uF, F.flash, F.burnR, F.leakX, F.leakK); gl.uniform2f(u.uFB, F.bx, F.by);
+  gl.uniform4f(u.uF, F.flash, F.burnR, F.leakX, F.leakK); gl.uniform4f(u.uA, A.warp, A.strobeMul ?? 1, A.grain, A.pulse); gl.uniform2f(u.uFB, F.bx, F.by);
   const wv = P.flicker * 1.5 * (SH / 912); gl.uniform2f(u.uWeave, Math.sin(time * 7.3) * wv * 0.6 + (rnd() - 0.5) * wv * 0.4, Math.sin(time * 5.1 + 1) * wv);
   gl.uniform3fv(u.uTone, TONES[P.tone] || TONES.silver);
   gl.uniform1i(u.uL0, 0); gl.uniform1i(u.uL1, 1); gl.uniform1i(u.uL2, 2);
   for (let i = 0; i < 3; i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, layers[i]); }
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }, gl);
-try { window.__foco = { spots, P, G, F, fire: (k) => { F.kind = ''; F.next = 0; F.force = k || ''; } }; } catch { /* no window */ }   // lab: __foco.fire('flash' | 'burn' | 'leak')
+try { window.__foco = { spots, P, G, F, A, fire: (k) => { F.kind = ''; F.next = 0; F.force = k || ''; } }; } catch { /* no window */ }   // lab: __foco.fire('flash' | 'burn' | 'leak')
