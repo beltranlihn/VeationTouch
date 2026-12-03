@@ -15,7 +15,7 @@
 import * as THREE from 'three/webgpu';
 const qs = new URLSearchParams(location.search);
 const f = document.getElementById('f');
-f.src = '/experiences/foco/index.html?' + (qs.get('params') ? 'params=' + encodeURIComponent(qs.get('params')) + '&' : '') + 'scale=0.5&capture&preserve&demo=' + (qs.get('demo') || '0');
+f.src = '/experiences/foco/index.html?' + (qs.get('params') ? 'params=' + encodeURIComponent(qs.get('params')) + '&' : '') + 'scale=0.5&capture&preserve&demo=' + (qs.get('demo') || '0') + (qs.get('sound') ? '&sound=' + qs.get('sound') : '');
 const cv = document.getElementById('v');
 const renderer = new THREE.WebGPURenderer({ canvas: cv, antialias: true, forceWebGL: true });
 await renderer.init();
