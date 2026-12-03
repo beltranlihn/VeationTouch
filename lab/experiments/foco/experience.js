@@ -128,7 +128,8 @@ function texture(url, unit) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   return t;
 }
-const layers = [texture('./room-plaza.png', 0), texture('./room-night.png', 1), texture('./room-mosaic.png', 2)];
+const LAYERS = vt.layers || ['./room-plaza.png', './room-night.png', './room-mosaic.png'];   // (the one-wall page passes its own crops)
+const layers = LAYERS.map((u, i) => texture(u, i));
 
 // ------------------------------------------------------------------------------------------------ the spots
 // { x, y (px), r (px), a, want (0..1), kind: 'auto'|'hand'|'house', layer, beam, life, t, tx, ty (targets), vx }
@@ -241,7 +242,8 @@ function step(dt) {
   const wantHouse = mode === 'lighthouse' || (autoOn && time < houseUntil);
   if (wantHouse && !house) { house = open('house', mode === 'lighthouse' ? vt.walls[0].rect.x + vt.walls[0].rect.w / 2 : lastX, P.height, { layer: pickLayer() }); }
   if (house) {
-    house.beam = P.beam === 'beam' ? 1 : 0;
+    if (house.beamPick == null) house.beamPick = P.beam === 'mix' ? (rnd() < 0.5 ? 1 : 0) : P.beam === 'beam' ? 1 : 0;
+    house.beam = house.beamPick;
     const v = (P.direction === 'left' ? -1 : 1) * SW / Math.max(4, P.turnTime);
     house.x = wrapX(house.x + v * dt); house.y = yPx(house.x, P.height); house.r = radius();
     if (!wantHouse) { house.want = 0; house = null; }

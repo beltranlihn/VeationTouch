@@ -14,7 +14,7 @@
     {"key": "revealK", "label": "Image inside the light", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.8},
     {"key": "turnTime", "label": "Lighthouse: one turn", "type": "number", "min": 8, "max": 120, "step": 1, "default": 30, "unit": "s"},
     {"key": "direction", "label": "Lighthouse direction", "type": "select", "default": "right", "options": [["right", "To the right (P4 → P1)"], ["left", "To the left"]]},
-    {"key": "beam", "label": "Lighthouse shape", "type": "select", "default": "spot", "options": [["spot", "A round spot"], ["beam", "A tall beam"]]},
+    {"key": "beam", "label": "Lighthouse shape", "type": "select", "default": "spot", "options": [["spot", "A round spot"], ["beam", "A tall beam"], ["mix", "Either, each time"]]},
     {"key": "every", "label": "By itself: a new spot every", "type": "number", "min": 2, "max": 30, "step": 0.5, "default": 7, "unit": "s"},
     {"key": "lighthouseShare", "label": "By itself: lighthouse turns", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.25},
     {"key": "hold", "label": "Hands: light stays after release", "type": "number", "min": 0, "max": 15, "step": 0.5, "default": 2.5, "unit": "s"},
