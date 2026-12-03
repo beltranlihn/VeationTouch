@@ -12,7 +12,7 @@ canvas.width = vt.size.width; canvas.height = vt.size.height;
 const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: new URLSearchParams(location.search).has('preserve') });   // (?preserve: the lab's 3D view reads the canvas)
 if (!gl) { document.body.textContent = 'WebGL2 is not available on this machine.'; throw new Error('WebGL2 is not available'); }
 
-const P = Object.assign({ mode: 'mixed', size: 2.6, height: 1.4, softness: 0.22, brightness: 1, reveal: 'mix', revealK: 0.8, turnTime: 30, direction: 'right', beam: 'spot', every: 7, lighthouseShare: 0.25, hold: 2.5, grain: 0.6, flicker: 0.5, glitch: 0.4, tone: 'silver' }, vt.params);
+const P = Object.assign({ mode: 'mixed', size: 2.6, height: 1.4, softness: 0.22, brightness: 1, reveal: 'mix', revealK: 0.8, turnTime: 30, direction: 'right', beam: 'spot', every: 7, lighthouseShare: 0.25, hold: 2.5, grain: 0.6, flicker: 0.5, glitch: 0.4, tone: 'silver', flash: 0.6, flashEvery: 22 }, vt.params);
 vt.on('params', (p) => Object.assign(P, p));
 const SW = vt.size.width, SH = vt.size.height;
 const PPM = vt.walls.reduce((a, w) => a + w.pxPerM, 0) / vt.walls.length;          // render px per metre (the walls differ by ~1 %)
@@ -33,9 +33,12 @@ uniform vec4 uQ[${NS}];   // layer (0 plaza, 1 night, 2 mosaic, -1 light), beam 
 uniform sampler2D uL0, uL1, uL2;
 uniform vec4 uG;          // glitch: invert, tear, threshold, slip (each 0..1)
 uniform vec2 uWeave; uniform vec3 uTone;
+uniform vec4 uF;          // whole-room events: flash level, burn radius px (<0 none), leak x px, leak level
+uniform vec2 uFB;         // the burn's centre (px)
 out vec4 o;
 float h1(float n){ return fract(sin(n) * 43758.5453); }
 float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
 float layerAt(float L, vec2 uv){ return L < 0.5 ? texture(uL0, uv).r : L < 1.5 ? texture(uL1, uv).r * 1.8 : texture(uL2, uv).r; }
 void main(){
   vec2 fc = gl_FragCoord.xy; fc.y = uRes.y - fc.y;       // px from the top, like the hands
@@ -65,8 +68,28 @@ void main(){
   float im = wsum > 1e-4 ? img / wsum : 0.0;
   // inside the light: the room behind (lifted, so the light still reads as light), outside: nothing but the faintest room
   float lit = light * mix(1.0, 0.1 + 1.55 * pow(im, 1.25), uRevealK) * uBright;   // high-contrast print: the room's darks stay dark
-  float base = 0.004 + 0.008 * texture(uL0, uv).r;
+  float room0 = texture(uL0, uv).r;
+  float base = 0.004 + 0.008 * room0;
   float v = base + lit;
+  // WHOLE ROOM (26-12-03, Beltrán: «que de repente se ilumine toda la sala con glitch y granos de film»)
+  // 1) the flash: the whole room overexposed for a moment (the square seen entire), strobing like a burnt reel
+  v += uF.x * (0.3 + 1.6 * pow(room0, 1.1)) * uBright;
+  // 2) a light leak: a soft band of warm light sweeping the room
+  float lx = fc.x - uF.z; lx -= uRes.x * floor(lx / uRes.x + 0.5);
+  float leak = uF.w * exp(-lx * lx / (2.0 * pow(uRes.y * 0.9, 2.0))) * (0.6 + 0.4 * vn(vec2(fc.x / uRes.y * 2.0, fc.y / uRes.y * 3.0 + uTime * 0.7)));
+  v += leak * 0.9;
+  // 3) the film burns: a hole opens with a ragged white-hot edge
+  vec3 burnCol = vec3(0.0);
+  if (uF.y > 0.0) {
+    float bx = fc.x - uFB.x; bx -= uRes.x * floor(bx / uRes.x + 0.5);
+    float bd = length(vec2(bx, fc.y - uFB.y));
+    float n = vn(fc / (uRes.y * 0.12) + uTime * 0.6) * 0.65 + vn(fc / (uRes.y * 0.035) - uTime) * 0.35;
+    float e = uF.y * (0.75 + 0.5 * n);
+    float hole = 1.0 - smoothstep(e - uRes.y * 0.02, e, bd);
+    float rim = exp(-pow((bd - e) / (uRes.y * 0.035), 2.0));
+    v = mix(v, 1.35, hole);
+    burnCol = vec3(1.0, 0.55, 0.18) * rim * 1.2 + vec3(1.0, 0.85, 0.6) * rim * rim * 0.6;
+  }
   // film
   float t = floor(uTime * 24.0);
   float g = (fract(sin(dot(fc, vec2(12.9898, 78.233)) + t * 1.618) * 43758.5453) - 0.5) * 0.18 * uGrain * (0.3 + 0.7 * min(v, 1.0));
@@ -79,7 +102,7 @@ void main(){
   v = mix(v, step(0.42, v) * 1.1, uG.z);                  // a hard threshold
   v = clamp(v, 0.0, 1.4);
   v = mix(v, 1.0 - min(v, 1.0), uG.x);                    // a negative frame
-  vec3 col = v * uTone;
+  vec3 col = v * uTone + burnCol * (1.0 - uG.x) + vec3(0.12, 0.05, -0.04) * leak;
   col = col / (1.0 + col * 0.15);
   o = vec4(pow(max(col, 0.0), vec3(1.0 / 1.05)), 1.0);
 }`;
@@ -136,8 +159,33 @@ function glitchStep(dt) {
   }
 }
 
+// whole-room events (a flash, a light leak, the film burning): now and then, in every mode
+const F = { kind: '', t0: 0, dur: 0, next: 9, flash: 0, burnR: -1, bx: 0, by: 0, leakX: 0, leakK: 0, v: 0 };
+function roomStep(dt) {
+  F.flash = 0; F.leakK = 0; F.burnR = -1;
+  if (P.flash <= 0.001) return;
+  if (!F.kind && time >= F.next) {
+    const r = rnd(); F.kind = F.force || (r < 0.45 ? 'flash' : r < 0.75 ? 'burn' : 'leak'); F.force = ''; F.t0 = time;
+    F.dur = F.kind === 'flash' ? R(0.9, 2.6) : F.kind === 'burn' ? R(1.4, 2.4) : R(2.5, 4.5);
+    F.bx = R(0, SW); F.by = SH * R(0.3, 0.7); F.leakX = R(0, SW); F.v = (rnd() < 0.5 ? -1 : 1) * SW * R(0.08, 0.16);
+  }
+  if (!F.kind) return;
+  const u = (time - F.t0) / F.dur, k = P.flash;
+  if (u >= 1) { F.kind = ''; F.next = time + P.flashEvery * R(0.5, 1.5); return; }
+  if (F.kind === 'flash') {   // up at once, strobing on the film's frames, dying out
+    const f = Math.floor(time * 24), on = ((Math.sin(f * 12.9898) * 43758.5453) % 1 + 1) % 1;
+    F.flash = k * (u < 0.08 ? 1.2 : (1 - u) * (0.35 + 0.9 * (on > 0.45 ? 1 : 0.15)));
+  } else if (F.kind === 'burn') {   // the hole grows fast, then the frame is gone (black) for a moment
+    F.burnR = u < 0.8 ? SH * 1.4 * Math.pow(u / 0.8, 1.6) * (0.6 + 0.4 * k) : -1;
+    if (u >= 0.8) F.flash = 0;
+  } else {                    // a leak: a warm band crossing the room
+    F.leakX = ((F.leakX + F.v * dt) % SW + SW) % SW; F.leakK = k * 0.9 * Math.sin(Math.PI * u);
+  }
+}
+
 function step(dt) {
   time += dt;
+  roomStep(dt);
   const mode = P.mode;
   const hands = mode === 'auto' || mode === 'lighthouse' ? [] : vt.hands();
   if (hands.length) lastHand = time;
@@ -207,10 +255,11 @@ vt.loop((dt) => {
   gl.uniform1f(u.uGrain, P.grain); gl.uniform1f(u.uFlick, P.flicker); gl.uniform1f(u.uBright, P.brightness); gl.uniform1f(u.uRevealK, P.reveal === 'light' ? 0 : P.revealK); gl.uniform1f(u.uSoft, P.softness);
   gl.uniform4fv(u.uS, SA); gl.uniform4fv(u.uQ, QA);
   gl.uniform4f(u.uG, G.invert, G.tear, G.thr, G.slip);
+  gl.uniform4f(u.uF, F.flash, F.burnR, F.leakX, F.leakK); gl.uniform2f(u.uFB, F.bx, F.by);
   const wv = P.flicker * 1.5 * (SH / 912); gl.uniform2f(u.uWeave, Math.sin(time * 7.3) * wv * 0.6 + (rnd() - 0.5) * wv * 0.4, Math.sin(time * 5.1 + 1) * wv);
   gl.uniform3fv(u.uTone, TONES[P.tone] || TONES.silver);
   gl.uniform1i(u.uL0, 0); gl.uniform1i(u.uL1, 1); gl.uniform1i(u.uL2, 2);
   for (let i = 0; i < 3; i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, layers[i]); }
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }, gl);
-try { window.__foco = { spots, P, G }; } catch { /* no window */ }
+try { window.__foco = { spots, P, G, F, fire: (k) => { F.kind = ''; F.next = 0; F.force = k || ''; } }; } catch { /* no window */ }   // lab: __foco.fire('flash' | 'burn' | 'leak')
