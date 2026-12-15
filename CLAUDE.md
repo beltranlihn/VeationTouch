@@ -50,6 +50,10 @@ Producto reutilizable: **nada de una sala concreta va en el código** — todo v
 - **Diseño:** tokens y estética de VEATION (`Immersive Studio Pro/index.html` + `docs/MARCA.md` de ese repo): 3 superficies
   neutras `#111/#1B1B1B/#262626`, tinta `#E0E0E0/#B8B8B8`, presupuesto de **dos acentos** — cian `#4FC3E8` = vivo
   (toques), ámbar `#E5B567` = atención (zonas, objetivos de calibración). El ámbar de lámpara `#F4B23A` sólo en el logo.
+  **El logo de Touch es una variación del de VEATION, no el mismo:** el aro (la sala) se abre arriba a la derecha y en el
+  hueco hay un punto cian (la mano en el muro); la lámpara ámbar sigue en el centro. Va invertido respecto a VEATION:
+  baldosa blanca `#FFFFFF` y aro `#262626` (decisión de Beltrán, 2026-12-15), para distinguirlos de un vistazo. Fuentes en `ui/brand/`; tras
+  cambiarlas, `npx electron scripts/make-icon.cjs` rehace `build/icon.png` y `build/icon.ico`.
   Geist autoalojada (funciona offline). Añadir un tercer acento exige cambiar este párrafo.
   **Nunca deslizadores nativos con tirador/puntito** (`input[type=range]`): los valores usan el fader de VEATION
   (`fader()` en `ui/js/dom.js`: surco de 3 px con relleno, sin tirador, valor en recuadro `s0` editable). Ante la duda,
