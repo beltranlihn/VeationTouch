@@ -3,6 +3,7 @@
 // utilityProcess. Everything the UI can do goes through `command()`.
 
 import { EventEmitter } from 'node:events';
+import { startTicker } from './ticker.js';
 import { S2EDriver } from './drivers/s2e.js';
 import { SimDriver } from './drivers/sim.js';
 import { SensorPipeline, changedRuns } from './core/pipeline.js';
@@ -106,7 +107,7 @@ export class Engine extends EventEmitter {
     else if (x.autostart && x.id && this._visual().some((e) => e.id === x.id)) { this._experienceRun(); this.log.info(`experience "${x.id}" started with the app`); }
     else if (this.profile.output.on) this.log.info(`room output "${this.profile.output.senderName}" on`);
     this._soundAutostart();
-    this._timer = setInterval(() => this._tick(), 1000 / TICK_HZ);
+    this._stopTick = startTicker(() => this._tick(), TICK_HZ);
     this._audTimer = setInterval(() => this._audioWatch(), 1000);
     this._audTimer.unref?.();
     this.log.info(`engine ${this.version} started with profile "${prof.name}"`);
@@ -114,7 +115,7 @@ export class Engine extends EventEmitter {
   }
 
   async stop() {
-    clearInterval(this._timer);
+    this._stopTick?.();
     clearInterval(this._audTimer);
     await this.media.stop();
     this._flushExperience();
