@@ -644,7 +644,7 @@ the clips' audio over the room's speakers. Every piece below is optional: a room
   the page rebuilds its players from the state and places them by clock.
 - *Health* (`Engine.healthItems()` → `status.health`, `/api/health › problems`): output window down or in error, clips late
   (decode lag), library missing or full, audio device missing / error / dropouts in the last minute, and the engine's own loop
-  (`engine.tickGapMs`: the longest gap between two 60 Hz ticks; ≥ 250 ms shows `engine-stall` for 30 s). Problems and
+  (`engine/ticker.js` keeps it at 60 Hz on Windows' 15.6 ms timers; `engine.tickGapMs`: the longest gap between two ticks, normally ≈ 31 ms there; ≥ 250 ms shows `engine-stall` for 30 s). Problems and
   Status › Health show them; the phone shows them in Live.
 - *Packaging*: the import worker and everything it imports live in `engine/` (inside `app.asar`, which Electron's workers
   read); `tests/media-library.test.mjs` checks this statically against `package.json › build`.
