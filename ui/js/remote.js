@@ -90,7 +90,7 @@ const el = {
 const liveUi = createLive();
 document.body.prepend(h('div', { class: 'remote', id: 'remote' },
   h('header', { class: 'r-top' },
-    h('img', { src: 'brand/veation-marca-pequena.svg', alt: '' }),
+    h('img', { src: 'brand/veation-touch-marca-pequena.svg', alt: '' }),
     h('div', { class: 'r-title' }, el.title, el.room),
     h('div', { class: 'grow' }), liveUi.lockBtn, el.chips),
   el.banner, el.live, el.guide, el.walls, el.steps, el.body, el.foot, liveUi.el, el.modes));
